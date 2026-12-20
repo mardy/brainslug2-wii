@@ -40,6 +40,7 @@ else
   $(info Compiling from Unix)
 
   PORTLIBS := $(DEVKITPRO)/portlibs/ppc
+  PATH := $(DEVKITPPC)/bin:$(PORTLIBS)/bin:$(PATH)
   $(info DEVKITPRO is $(DEVKITPRO))
   $(info DEVKITPPC is $(DEVKITPPC))
 endif
