@@ -30,8 +30,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libelf.h>
+#ifdef __wii__
 #include <ogc/cache.h>
-#include <ogc/lwp.h>
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -39,12 +40,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "apploader/apploader.h"
 #include "library/dolphin_os.h"
-#include "library/event.h"
-#include "main.h"
 #include "search/search.h"
-#include "threads.h"
 
 typedef struct {
     size_t module;
@@ -54,9 +51,6 @@ typedef struct {
     char type;
     int addend;
 } module_unresolved_relocation_t;
-
-event_t module_event_list_loaded;
-event_t module_event_complete;
 
 bool module_has_error;
 bool module_has_info;
@@ -87,7 +81,6 @@ static void *Module_ListAllocate(
     void *list, size_t entry_size, size_t num,
     size_t *capacity, size_t *count, size_t default_capacity);
     
-static void Module_ListLoad(void);
 static void Module_CheckDirectory(char *path);
 static void Module_CheckFile(const char *path);
 static void Module_Load(const char *path);
@@ -110,77 +103,12 @@ static bool Module_ElfLinkOne(
     char type, size_t offset, int addend, void *destination,
     uint32_t symbol_addr);
     
-static bool Module_ListLink(uint8_t **space);
 static bool Module_LinkModule(size_t index, const char *path, uint8_t **space);
 static bool Module_LinkModuleElf(size_t index, Elf *elf, uint8_t **space);
 
-static bool Module_ListLoadSymbols(uint8_t **space);
-
-static bool Module_ListLinkFinal(uint8_t **space);
 static bool Module_ListLinkFinalReplaceFunction(
         uint8_t **space, bslug_loader_entry_t *entry);
         
-bool Module_Init(void) {
-    return
-        Event_Init(&module_event_list_loaded) &&
-        Event_Init(&module_event_complete);
-}
-
-bool Module_RunBackground(void) {
-    int ret;
-    lwp_t thread;
-    
-    ret = LWP_CreateThread(
-        &thread, &Module_Main,
-        NULL, NULL, 0, THREAD_PRIO_IO);
-        
-    if (ret) {
-        errno = ENOMEM;
-        return false;
-    }
-    
-    return true;
-}
-
-static void *Module_Main(void *arg) {
-    uint8_t *space;
-    
-    Module_ListLoad();
-    
-    module_list_size += ((-module_list_size) & 0x1f);
-    
-    Event_Trigger(&module_event_list_loaded);
-    
-    space = (uint8_t *)0x81800000;
-    
-    if (!Module_ListLink(&space))
-        goto exit_error;
-    
-    Event_Wait(&apploader_event_complete);
-    Event_Wait(&search_event_complete);
-    if (search_has_error)
-        goto exit_error;
-    
-    if (!Module_ListLoadSymbols(&space))
-        goto exit_error;
-    
-    if (!Module_ListLinkFinal(&space))
-        goto exit_error;
-    
-    assert(space > (uint8_t *)0x81800000 - module_list_size);
-    
-    DCFlushRange(space, 0x81800000 - (uint32_t)space);
-
-    Event_Trigger(&module_event_complete);
-    
-    return NULL;
-exit_error:
-    printf("Module_Main: exit_error\n");
-    module_has_error = true;
-    Event_Trigger(&module_event_complete);
-    return NULL;
-}
-
 static void *Module_ListAllocate(
         void *list, size_t entry_size, size_t num,
         size_t *capacity, size_t *count, size_t default_capacity) {
@@ -212,11 +140,9 @@ static void *Module_ListAllocate(
     return result;
 }
 
-static void Module_ListLoad(void) {
+void Module_ListLoad(void) {
     char path[FILENAME_MAX];
 
-    Event_Wait(&main_event_fat_loaded);
-    
     assert(sizeof(path) > sizeof(module_path));
     
     strcpy(path, module_path);
@@ -259,8 +185,6 @@ static void Module_CheckDirectory(char *path) {
                     if (strcmp(entry->d_name, ".") == 0 ||
                         strcmp(entry->d_name, "..") == 0)
                         break;
-                    
-                    Event_Wait(&apploader_event_disk_id);
                     
                     /* load directories with a prefix match on the game name:
                      * e.g. load directory RMC for game RMCP. */
@@ -442,7 +366,6 @@ static void Module_LoadElf(const char *path, Elf *elf) {
     
     for (i = 0; metadata->game[i] != '\0'; i++) {
         if (metadata->game[i] != '?') {
-            Event_Wait(&apploader_event_disk_id);
             if ((i < 4 && metadata->game[i] != os0->disc.gamename[i]) ||
                 (i >= 4 && i < 6 &&
                  metadata->game[i] != os0->disc.company[i - 4]) ||
@@ -1137,7 +1060,7 @@ exit_error:
     return result;
 }
 
-static bool Module_ListLink(uint8_t **space) {
+bool Module_ListLink(uint8_t **space) {
     size_t i;
     bool result = false;
     
@@ -1306,7 +1229,7 @@ exit_error:
     return result;
 }
 
-static bool Module_ListLoadSymbols(uint8_t **space) {
+bool Module_ListLoadSymbols(uint8_t **space) {
     size_t i;
     bool result = false;
     
@@ -1340,7 +1263,7 @@ exit_error:
     return result;
 }
 
-static bool Module_ListLinkFinal(uint8_t **space) {
+bool Module_ListLinkFinal(uint8_t **space) {
     size_t relocation_index, entry_index, module_index;
     bool result = false, has_error = false;
     
@@ -1514,8 +1437,10 @@ static bool Module_ListLinkFinalReplaceFunction(
     *data = 0x48000000 + 
         (((uint32_t)entry->data.function.target
             - (uint32_t)data) & 0x3fffffc);
+#ifdef __wii__
     DCFlushRange((void *)((uint32_t)data & ~31), 32);
     ICInvalidateRange((void *)((uint32_t)data & ~31), 32);
+#endif
     
     if (!Search_SymbolReplace(entry->data.function.name, *space))
         goto exit_error;

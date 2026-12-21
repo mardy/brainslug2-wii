@@ -30,18 +30,24 @@
 
 #include <stdbool.h>
 
-#include "library/event.h"
+#include "symbol.h"
 
-extern event_t search_event_complete;
+typedef struct fsm_t fsm_t;
+
 extern bool search_has_error;
 /* whether or not to delay loading for debug messages. */
 extern bool search_has_info;
 
-bool Search_Init(void);
-bool Search_RunBackground(void);
+void Search_SymbolsLoad(const char *search_path);
+void Search_InitMatchSymbols();
+fsm_t *Search_BuildFSM(void);
 
+void Search_SetEntrySymbols(void *game_entry_fn,
+                            void *app0_start,
+                            void *app0_end);
 bool Search_SymbolAdd(const char *name, void *address);
 bool Search_SymbolReplace(const char *name, void *address);
+void Search_SymbolMatch(symbol_index_t symbol, uint8_t *addr);
 void *Search_SymbolLookup(const char *name);
 
 #endif /* SEARCH_H_ */

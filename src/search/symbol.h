@@ -39,18 +39,18 @@ typedef unsigned int symbol_alphabetical_index_t;
 typedef struct symbol_relocation_t {
     const char *symbol;
     unsigned char type;
-    size_t offset;
+    uint32_t offset;
     const struct symbol_relocation_t *next;
 } symbol_relocation_t;
 
 typedef struct {
     symbol_index_t index;
     const char *name;
-    size_t size;
-    size_t offset;
+    uint32_t size;
+    uint32_t offset;
     const uint8_t *data;
     const uint8_t *mask;
-    size_t data_size;
+    uint32_t data_size;
     bool debugging;
     const symbol_relocation_t *relocation;
 } symbol_t;

@@ -4,5 +4,6 @@ add_library(apploader STATIC
 )
 
 target_link_libraries(apploader
+    bslug
     library
 )

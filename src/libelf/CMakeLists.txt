@@ -59,6 +59,10 @@ add_library(elf STATIC
     libelf_xlate.c
 )
 
+target_compile_definitions(elf PRIVATE
+    GEKKO
+)
+
 target_include_directories(elf PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )

@@ -210,37 +210,31 @@ struct name {							\
 
 #if defined(GEKKO)
 #define ELFTC_VCSID(ID) /**/
-#endif
 
-#if defined(__DragonFly__)
+#elif defined(__DragonFly__)
 #define	ELFTC_VCSID(ID)		__RCSID(ID)
-#endif
 
-#if defined(__FreeBSD__)
+#elif defined(__FreeBSD__)
 #define	ELFTC_VCSID(ID)		__FBSDID(ID)
-#endif
 
-#if defined(__linux__) || defined(__GNU__) || defined(__GLIBC__)
+#elif defined(__linux__) || defined(__GNU__) || defined(__GLIBC__)
 #if defined(__GNUC__)
 #define	ELFTC_VCSID(ID)		__asm__(".ident\t\"" ID "\"")
 #else
 #define	ELFTC_VCSID(ID)		/**/
 #endif
-#endif
 
-#if defined(__minix)
+#elif defined(__minix)
 #if defined(__GNUC__)
 #define	ELFTC_VCSID(ID)		__asm__(".ident\t\"" ID "\"")
 #else
 #define	ELFTC_VCSID(ID)		/**/
 #endif	/* __GNU__ */
-#endif
 
-#if defined(__NetBSD__)
+#elif defined(__NetBSD__)
 #define	ELFTC_VCSID(ID)		__RCSID(ID)
-#endif
 
-#if defined(__OpenBSD__)
+#elif defined(__OpenBSD__)
 #if defined(__GNUC__)
 #define	ELFTC_VCSID(ID)		__asm__(".ident\t\"" ID "\"")
 #else
@@ -302,16 +296,17 @@ extern const char *__progname;
 #define	ELFTC_BYTE_ORDER_LITTLE_ENDIAN		LITTLE_ENDIAN
 #define	ELFTC_BYTE_ORDER_BIG_ENDIAN		BIG_ENDIAN
 
+#ifndef roundup
 #define roundup(x, y) ((((x) + ((y) - 1)) / (y)) * (y))
+#endif
 #define	roundup2	roundup
 
 #define	ELFTC_HAVE_MMAP				0
 #define	ELFTC_HAVE_STRMODE			0/
 #define ELFTC_NEED_BYTEORDER_EXTENSIONS		1
 
-#endif
 
-#if defined(__DragonFly__)
+#elif defined(__DragonFly__)
 
 #include <osreldate.h>
 #include <sys/endian.h>
@@ -322,9 +317,8 @@ extern const char *__progname;
 
 #define	ELFTC_HAVE_MMAP				1
 
-#endif
 
-#if defined(__GLIBC__)
+#elif defined(__GLIBC__)
 
 #include <endian.h>
 
@@ -344,10 +338,9 @@ extern const char *__progname;
 
 #define	roundup2	roundup
 
-#endif	/* __GLIBC__ */
 
 
-#if defined(__FreeBSD__)
+#elif defined(__FreeBSD__)
 
 #include <osreldate.h>
 #include <sys/endian.h>
@@ -361,15 +354,13 @@ extern const char *__progname;
 #if __FreeBSD_version <= 900000
 #define	ELFTC_BROKEN_YY_NO_INPUT		1
 #endif
-#endif	/* __FreeBSD__ */
 
 
-#if defined(__minix)
+#elif defined(__minix)
 #define	ELFTC_HAVE_MMAP				0
-#endif	/* __minix */
 
 
-#if defined(__NetBSD__)
+#elif defined(__NetBSD__)
 
 #include <sys/param.h>
 #include <sys/endian.h>
@@ -385,10 +376,9 @@ extern const char *__progname;
 /* and 5.99.21 was from Wed Oct 21 21:28:36 2009 UTC */
 #  define ELFTC_BROKEN_YY_NO_INPUT		1
 #endif
-#endif	/* __NetBSD __ */
 
 
-#if defined(__OpenBSD__)
+#elif defined(__OpenBSD__)
 
 #include <sys/param.h>
 #include <sys/endian.h>

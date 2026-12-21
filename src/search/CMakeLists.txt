@@ -4,7 +4,7 @@ add_library(search STATIC
     symbol.c
 )
 
-target_link_libraries(search
+target_link_libraries(search PRIVATE
     bslug
     library
     elf

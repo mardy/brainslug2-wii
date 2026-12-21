@@ -27,21 +27,17 @@
  
 #include "search.h"
 
+#include <assert.h>
 #include <dirent.h>
 #include <errno.h>
-#include <ogc/lwp.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "apploader/apploader.h"
 #include "library/dolphin_os.h"
-#include "library/event.h"
 #include "search/fsm.h"
 #include "search/symbol.h"
-#include "main.h"
-#include "threads.h"
 
 typedef struct {
     void *address;
@@ -62,99 +58,25 @@ size_t search_module_symbols_count = 0;
 size_t search_module_symbols_capacity = 0;
 size_t search_module_symbols_sorted = 0;
 
-event_t search_event_complete;
-
 bool search_has_error;
 bool search_has_info;
 
 static fsm_t *search_fsm = NULL;
 
-static const char search_path[] = "sd:/bslug/symbols";
-
 static void *search_symbol__start;
+static void *s_game_entry_fn;
+static void *s_app0_start;
+static void *s_app0_end;
 
-static void *Search_Main(void *arg);
-static void Search_SymbolsLoad(void);
 static void Search_CheckDirectory(char *path);
 static void Search_CheckFile(const char *path);
 static void Search_Load(const char *path);
-static bool Search_BuildFSM(void);
-static void Search_SymbolMatch(symbol_index_t symbol, uint8_t *addr);
 static int Search_ModuleSymbolCompare(const void *left, const void *right);
 
-bool Search_Init(void) {
-    return Event_Init(&search_event_complete);
-}
-
-bool Search_RunBackground(void) {
-    int ret;
-    lwp_t thread;
-    
-    ret = LWP_CreateThread(
-        &thread, &Search_Main,
-        NULL, NULL, 0, THREAD_PRIO_IO);
-        
-    if (ret) {
-        errno = ENOMEM;
-        return false;
-    }
-    
-    return true;
-}
-
-static void *Search_Main(void *arg) {
-    Search_SymbolsLoad();
-    
-    if (symbol_count > 0) {
-        symbol_index_t i;
-        
-        if (!Search_BuildFSM())
-           goto exit_error;
-        
-        assert(search_fsm != NULL);
-        
-        search_symbol_globals =
-            malloc(symbol_count * sizeof(*search_symbol_globals));
-        
-        for (i = 0; i < symbol_count; i++) {
-            search_symbol_globals[i].address = NULL;
-            search_symbol_globals[i].search_fail = false;
-        }
-        
-        Event_Wait(&apploader_event_complete);
-        
-        if (apploader_app0_start != NULL) {
-            assert(apploader_app0_end != NULL);
-            assert(apploader_app0_end >= apploader_app0_start);
-            
-            FSM_Run(
-                search_fsm, apploader_app0_start,
-                apploader_app0_end - apploader_app0_start,
-                &Search_SymbolMatch);
-        }
-        
-        FSM_Free(search_fsm);
-        search_fsm = NULL;
-    }
-    
-    Event_Trigger(&search_event_complete);
-    return NULL;
-exit_error:
-    printf("Search_Main: exit_error\n");
-    search_has_error = true;
-    Event_Trigger(&search_event_complete);
-    return NULL;
-}
-
-static void Search_SymbolsLoad(void) {
+void Search_SymbolsLoad(const char *search_path) {
     char path[FILENAME_MAX];
 
-    Event_Wait(&main_event_fat_loaded);
-    
-    assert(sizeof(path) > sizeof(search_path));
-    
     strcpy(path, search_path);
-    
     Search_CheckDirectory(path);
 }
 
@@ -193,8 +115,6 @@ static void Search_CheckDirectory(char *path) {
                     if (strcmp(entry->d_name, ".") == 0 ||
                         strcmp(entry->d_name, "..") == 0)
                         break;
-                    
-                    Event_Wait(&apploader_event_disk_id);
                     
                     /* load directories with a prefix match on the game name:
                      * e.g. load directory RMC for game RMCP. */
@@ -264,7 +184,18 @@ exit_error:
         fclose(file);
 }
 
-static bool Search_BuildFSM(void) {
+void Search_InitMatchSymbols(void) {
+    symbol_index_t i;
+    search_symbol_globals =
+        malloc(symbol_count * sizeof(*search_symbol_globals));
+
+    for (i = 0; i < symbol_count; i++) {
+        search_symbol_globals[i].address = NULL;
+        search_symbol_globals[i].search_fail = false;
+    }
+}
+
+fsm_t *Search_BuildFSM(void) {
     bool result = false;
     symbol_index_t i;
     fsm_t *fsm_final = NULL;
@@ -298,14 +229,13 @@ static bool Search_BuildFSM(void) {
     search_fsm = fsm_final;
     fsm_final = NULL;
     
-    result = true;
 exit_error:
     if (fsm_final != NULL)
         FSM_Free(fsm_final);
-    return result;
+    return search_fsm;
 }
 
-static void Search_SymbolMatch(symbol_index_t symbol, uint8_t *addr) {
+void Search_SymbolMatch(symbol_index_t symbol, uint8_t *addr) {
     symbol_t *symbol_data;
     
     symbol_data = Symbol_GetSymbol(symbol);
@@ -335,6 +265,15 @@ static void Search_SymbolMatch(symbol_index_t symbol, uint8_t *addr) {
         } else
             search_symbol_globals[symbol].search_fail = true;
     }
+}
+
+void Search_SetEntrySymbols(void *game_entry_fn,
+                            void *app0_start,
+                            void *app0_end)
+{
+    s_game_entry_fn = game_entry_fn;
+    s_app0_start = app0_start;
+    s_app0_end = app0_end;
 }
 
 bool Search_SymbolAdd(const char *name, void *address) {
@@ -446,11 +385,11 @@ void *Search_SymbolLookup(const char *name) {
     if (strcmp(name, "_start") == 0) {
         if (search_symbol__start != NULL)
             return search_symbol__start;
-        return apploader_game_entry_fn;
+        return s_game_entry_fn;
     } else if (strcmp(name, "bslug_game_start") == 0) {
-        return apploader_app0_start;
+        return s_app0_start;
     } else if (strcmp(name, "bslug_game_end") == 0) {
-        return apploader_app0_end;
+        return s_app0_end;
     }
     
     result = NULL;

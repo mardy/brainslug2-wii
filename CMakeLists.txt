@@ -6,7 +6,13 @@ project(
     LANGUAGES ASM C CXX
 )
 
-option(BUILD_LOADER "Build the application loader" ON)
+if(CMAKE_SYSTEM_NAME MATCHES "NintendoWii")
+    set(BUILD_LOADER_DEFAULT ON)
+else()
+    set(BUILD_LOADER_DEFAULT OFF)
+endif()
+
+option(BUILD_LOADER "Build the application loader" ${BUILD_LOADER_DEFAULT})
 option(BUILD_TESTS "Build and run tests" OFF)
 
 set(CMAKE_C_STANDARD 11)

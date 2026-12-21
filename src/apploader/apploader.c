@@ -44,6 +44,7 @@
 #include "di/di.h"
 #include "library/dolphin_os.h"
 #include "library/event.h"
+#include "main.h"
 #include "modules/module.h"
 #include "threads.h"
 

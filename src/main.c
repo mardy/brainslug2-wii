@@ -24,6 +24,7 @@
 
 #include "main.h"
 
+#include <errno.h>
 #include <fat.h>
 #include <malloc.h>
 #include <ogc/consol.h>
@@ -39,14 +40,143 @@
 #include "library/dolphin_os.h"
 #include "library/event.h"
 #include "modules/module.h"
+#include "search/fsm.h"
 #include "search/search.h"
 #include "threads.h"
 
 event_t main_event_fat_loaded;
+event_t search_event_complete;
+
+event_t module_event_list_loaded;
+event_t module_event_complete;
 
 static void Main_PrintSize(size_t size);
 
+static const char symbol_search_path[] = "sd:/bslug/symbols";
 short current_running_ios = 0; 
+
+static bool Search_Init(void) {
+    return Event_Init(&search_event_complete);
+}
+
+static void *Search_Main() {
+    Event_Wait(&main_event_fat_loaded);
+    Event_Wait(&apploader_event_disk_id);
+    Search_SymbolsLoad(symbol_search_path);
+
+    if (symbol_count > 0) {
+        fsm_t *search_fsm = Search_BuildFSM();
+        if (!search_fsm)
+            goto exit_error;
+
+        Search_InitMatchSymbols();
+
+        Event_Wait(&apploader_event_complete);
+
+        if (apploader_app0_start != NULL) {
+            assert(apploader_app0_end != NULL);
+            assert(apploader_app0_end >= apploader_app0_start);
+
+            FSM_Run(search_fsm, apploader_app0_start,
+                    apploader_app0_end - apploader_app0_start,
+                    &Search_SymbolMatch);
+        }
+
+        FSM_Free(search_fsm);
+    }
+
+    Event_Trigger(&search_event_complete);
+    return NULL;
+exit_error:
+    printf("Search_Main: exit_error\n");
+    search_has_error = true;
+    Event_Trigger(&search_event_complete);
+    return NULL;
+}
+
+static bool Search_RunBackground(void) {
+    int ret;
+    lwp_t thread;
+    
+    ret = LWP_CreateThread(
+        &thread, &Search_Main,
+        NULL, NULL, 0, THREAD_PRIO_IO);
+        
+    if (ret) {
+        errno = ENOMEM;
+        return false;
+    }
+    
+    return true;
+}
+
+static bool Module_Init(void) {
+    return
+        Event_Init(&module_event_list_loaded) &&
+        Event_Init(&module_event_complete);
+}
+
+static void *Module_Main(void *arg) {
+    uint8_t *space;
+
+    Event_Wait(&main_event_fat_loaded);
+    Event_Wait(&apploader_event_disk_id);
+
+    Module_ListLoad();
+
+    module_list_size += ((-module_list_size) & 0x1f);
+
+    Event_Trigger(&module_event_list_loaded);
+
+    space = (uint8_t *)0x81800000;
+
+    if (!Module_ListLink(&space))
+        goto exit_error;
+
+    Event_Wait(&apploader_event_complete);
+    Event_Wait(&search_event_complete);
+    if (search_has_error)
+        goto exit_error;
+
+    Search_SetEntrySymbols(apploader_game_entry_fn,
+                           apploader_app0_start,
+                           apploader_app0_end);
+
+    if (!Module_ListLoadSymbols(&space))
+        goto exit_error;
+
+    if (!Module_ListLinkFinal(&space))
+        goto exit_error;
+
+    assert(space > (uint8_t *)0x81800000 - module_list_size);
+
+    DCFlushRange(space, 0x81800000 - (uint32_t)space);
+
+    Event_Trigger(&module_event_complete);
+
+    return NULL;
+exit_error:
+    printf("Module_Main: exit_error\n");
+    module_has_error = true;
+    Event_Trigger(&module_event_complete);
+    return NULL;
+}
+
+static bool Module_RunBackground(void) {
+    int ret;
+    lwp_t thread;
+
+    ret = LWP_CreateThread(
+        &thread, &Module_Main,
+        NULL, NULL, 0, THREAD_PRIO_IO);
+
+    if (ret) {
+        errno = ENOMEM;
+        return false;
+    }
+
+    return true;
+}
 
 int main(void) {
     int ret;

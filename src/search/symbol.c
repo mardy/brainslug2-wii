@@ -254,7 +254,7 @@ bool Symbol_ParseFile(FILE *file) {
             const char *type_str, *offset_str, *symbol_str;
             symbol_relocation_t *relocation;
             unsigned char type = R_PPC_NONE;
-            size_t offset;
+            uint32_t offset;
             const uint8_t *relocation_mask = NULL;
             int i;
 
